@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/audio/*
+!public/audio/.gitkeep
+/Happy Birthday Chiroll.html
+/Serpentine.html
+*.zip
