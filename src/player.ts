@@ -1,6 +1,6 @@
 import {particles,vertex,type Factory,type Renderer} from './engine'
 import {experience} from './experience'
-import {renderBudget} from './performance'
+import {renderBudget,waveClock} from './performance'
 const stamp=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const clamp=(v:number)=>Math.max(0,Math.min(1,v))
 const stemNames=[/vocal|voice/i,/guitar/i,/bass/i,/drum|percussion/i]
@@ -31,6 +31,14 @@ export function mount(root:HTMLElement,create:Factory){
  let pending:Promise<void>|undefined
  let offset=0,origin=0,duration=0,previousVolume=.8,shock=0,prevEnergy=0
  const levels=new Float32Array(16)
+ const motionTime=waveClock()
+ const ribbonLevels=new Float32Array(16)
+ let wavePulse=0
+ function resetWaves(){
+   motionTime.reset()
+   ribbonLevels.fill(0)
+   wavePulse=0
+ }
  const clock=()=>media?media.currentTime:playing?Math.max(offset,Math.min(duration,ctx.currentTime-origin)):offset
  const progress=(input:HTMLInputElement)=>input.style.setProperty('--value',100*+input.value/+input.max+'%')
  function updateVolume(){
@@ -144,7 +152,7 @@ export function mount(root:HTMLElement,create:Factory){
        return {buffer,channel,...meter()}
      })
      duration=Math.max(...buffers.map(b=>b.duration))
-     offset=shock=prevEnergy=0;levels.fill(0)
+     offset=shock=prevEnergy=0;levels.fill(0);resetWaves()
      const name=files[0]?.name.replace(/\.[^.]+$/,'')
      const original=!name||/serpentine/i.test(name)||files.length>1
      q('#trackName').textContent=original?'Serpentine / Wisp':(name??'Local audio')
@@ -170,6 +178,7 @@ export function mount(root:HTMLElement,create:Factory){
  listen(volume,'input',updateVolume)
  listen(q('#mute'),'click',()=>{if(+volume.value){previousVolume=+volume.value;volume.value='0'}else volume.value=String(previousVolume);updateVolume()})
  function jump(position:number){
+   resetWaves()
    if(media){
      if(!duration)return
      media.currentTime=offset=Math.min(duration,Math.max(0,position))
@@ -270,10 +279,10 @@ export function mount(root:HTMLElement,create:Factory){
  listen(q('#again'),'click',toggle)
  const envelope=new Float32Array(16)
  let raf=0,last=0,lastUI=0,idle=0
- if(typeof document.addEventListener==='function')listen(document,'visibilitychange',()=>{last=0})
+ if(typeof document.addEventListener==='function')listen(document,'visibilitychange',()=>{last=0;motionTime.reset()})
  function frame(now:number){
    raf=requestAnimationFrame(frame)
-   if(document.hidden||(last!==0&&now-last<10.4))return
+   if(document.hidden||(butterfly&&last!==0&&now-last<10.4))return
    const dt=Math.min(.1,(now-last)/1000);last=now
    const time=Math.max(0,clock())
    if(playing&&duration&&time>=duration)stop()
@@ -285,10 +294,20 @@ export function mount(root:HTMLElement,create:Factory){
    for(let i=0;i<16;i+=4){
      bass=Math.max(bass,levels[i]);mid=Math.max(mid,levels[i+1]);air=Math.max(air,levels[i+2]);energy=Math.max(energy,levels[i+3])
    }
-   const opening=clamp(time/Math.min(2,duration*.12||1))
-   const ending=clamp((duration-time)/Math.min(3,duration*.16||1))
-   const exposure=preview?1:opening*ending*(.45+energy*.9)
-   for(let i=0;i<16;i++)envelope[i]=levels[i]*opening*ending
+   const phase=motionTime.sample(time,dt,playing)
+   const opening=clamp(phase/Math.min(2,duration*.12||1))
+   const ending=clamp((duration-phase)/Math.min(3,duration*.16||1))
+   const cinematic=story.step(dt,started,playing)
+   const waves=!butterfly&&cinematic.chapter===0
+   const smoothing=1-Math.exp(-dt*9)
+   if(playing){
+     for(let i=0;i<16;i++)ribbonLevels[i]+=(levels[i]-ribbonLevels[i])*smoothing
+     wavePulse+=(shock-wavePulse)*smoothing
+   }
+   const blend=waves?1-wings:0
+   const easedEnergy=Math.max(ribbonLevels[3],ribbonLevels[7],ribbonLevels[11],ribbonLevels[15])
+   const exposure=preview?1:opening*ending*(.45+(energy+(easedEnergy-energy)*blend)*.9)
+   for(let i=0;i<16;i++)envelope[i]=(levels[i]+(ribbonLevels[i]-levels[i])*blend)*opening*ending
    if(playing){
      expression+=(energy-expression)*(1-Math.exp(-dt*1.05))
      baseline+=(expression-baseline)*(1-Math.exp(-dt*.12))
@@ -297,9 +316,9 @@ export function mount(root:HTMLElement,create:Factory){
    const target=butterfly?(preview?1:opening*ending*(1-.36*strength*strength*(3-2*strength))):0
    wings+=(target-wings)*(1-Math.exp(-dt*7))
    if(Math.abs(wings-target)<.001)wings=target
-   const cinematic=story.step(dt,started,playing)
-   adapt(dt)
-   renderer?.draw({...cinematic,wings,time:preview?idle:time,levels:envelope,exposure,shock,preview:preview?1:0},budget.count,budget.width,budget.height,budget.dpr)
+   adapt(dt,waves)
+   const dpr=waves&&budget.mobile?Math.min(1.2,budget.dpr):budget.dpr
+   renderer?.draw({...cinematic,wings,time:preview?idle:phase,levels:envelope,exposure,shock:shock+(wavePulse-shock)*blend,preview:preview?1:0},budget.count,budget.width,budget.height,dpr)
    if(now-lastUI>83){
      lastUI=now
      const stampNow=stamp(time)
@@ -309,8 +328,8 @@ export function mount(root:HTMLElement,create:Factory){
      if(!cinematic.chapter&&output.textContent!==signal)output.textContent=signal
      if(root.classList.contains('show')){
        bands.textContent='BASS '+bass.toFixed(2)+'  MID '+mid.toFixed(2)+'  HIGH '+air.toFixed(2)
-       const active=bass>mid&&bass>air?2:mid>air?4:9
-       lines.forEach((l,i)=>l.classList.toggle('active',playing&&(i===active||i===10)))
+       const operation=bass>mid&&bass>air?'float amplitude':budget.width<budget.height&&waves?'portrait=silk':mid>air?'float displacement':'float turbulence'
+       lines.forEach(l=>l.classList.toggle('active',playing&&!!l.textContent?.includes(operation)))
      }
    }
  }

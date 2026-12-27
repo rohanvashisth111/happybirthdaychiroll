@@ -239,6 +239,35 @@ for(let i=0;i<400;i++)next(now+=16.67)
 assert.ok(scale>slowScale)
 assert.equal(frame.chapter,1)
 assert.equal(frame.time,33)
+surface.clientWidth=390;surface.clientHeight=800
+screen.dispatchEvent(new Event('resize'))
+get('#scene').click()
+assert.equal(get('#scene span').textContent,'Butterfly')
+for(const hz of [60,90,120]){
+  const startCalls=drawCalls
+  const base=media.currentTime+1
+  let prev=0,maxStep=0,minStep=Infinity
+  for(let i=0;i<=hz*3;i++){
+    media.currentTime=base+Math.floor(i*10/hz)*.1
+    next(now+=1000/hz)
+    if(i>hz){
+      maxStep=Math.max(maxStep,frame.time-prev)
+      minStep=Math.min(minStep,frame.time-prev)
+      assert.ok(Math.abs(frame.time-media.currentTime)<.12)
+    }
+    prev=frame.time
+  }
+  assert.equal(drawCalls-startCalls,hz*3+1)
+  assert.ok(minStep>.6/hz&&maxStep<1.4/hz)
+  assert.ok(count<=34000&&scale<=1.2)
+  console.log(hz+' Hz simulated, wave steps '+(minStep*1000).toFixed(2)+' to '+(maxStep*1000).toFixed(2)+' ms')
+}
+get('#seek').value='80';get('#seek').dispatchEvent(new Event('input'))
+next(now+=16)
+assert.equal(frame.time,80)
+media.pause()
+next(now+=16);next(now+=16)
+assert.equal(frame.time,80)
 closeMobile()
 assert.ok(media.paused)
 console.log('Passed: chapters, stems, FFT, controls, replay, reduced motion, disposal, delayed/missing MP3, mobile streaming, interruption, rotation, adaptive resolution and frame pacing')
