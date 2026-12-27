@@ -164,4 +164,28 @@ if(embedded){
  assert.equal(frame.chapter,1)
  end()
 }
-console.log('Passed: preview, automatic intro, stems, FFT, controls, adaptation, star order, all chapters, replay, reduced motion, silent continuation, disposal')
+for(const available of [true,false]){
+ elements.clear()
+ get('#volume').value='.8'
+ const countBefore=starts.length
+ let finishFetch
+ const online={...env,root:get('main'),location:{protocol:'https:'},
+   document:{...env.document,getElementById:()=>null},
+   fetch:path=>{
+     assert.equal(path,'/audio/serpentine.mp3')
+     return new Promise(resolve=>{finishFetch=resolve})
+   }}
+ const end=vm.runInNewContext(js.slice(0,js.lastIndexOf('mount(document'))+'mount(root,factory)',online)
+ get('#file').click=()=>assert.fail('Unexpected file picker')
+ get('#begin').click()
+ await new Promise(r=>setImmediate(r))
+ assert.equal(starts.length,countBefore)
+ finishFetch({ok:available,headers:{get:()=>'audio/mpeg'},arrayBuffer:async()=>new ArrayBuffer(32)})
+ await new Promise(r=>setImmediate(r))
+ assert.equal(starts.length,countBefore+Number(available))
+ now=0
+ tick(45)
+ assert.equal(frame.chapter,1)
+ end()
+}
+console.log('Passed: preview, automatic intro, stems, FFT, controls, adaptation, star order, all chapters, replay, reduced motion, silent continuation, disposal, delayed MP3, missing MP3')

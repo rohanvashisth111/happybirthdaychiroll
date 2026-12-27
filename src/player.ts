@@ -24,6 +24,7 @@ export function mount(root:HTMLElement,create:Factory){
  let tracks:{buffer:AudioBuffer,channel:number,analyser:AnalyserNode,spectrum:Uint8Array<ArrayBuffer>}[]=[]
  let sources:AudioBufferSourceNode[]=[]
  let local: ArrayBuffer|undefined, generation=0, loading=false, playing=false, started=false
+ let pending:Promise<void>|undefined
  let offset=0,origin=0,duration=0,previousVolume=.8,shock=0,prevEnergy=0
  const levels=new Float32Array(16)
  const clock=()=>playing?Math.max(offset,Math.min(duration,ctx.currentTime-origin)):offset
@@ -40,7 +41,7 @@ export function mount(root:HTMLElement,create:Factory){
    return ctx.resume()
  }
  function update(){
-   state.textContent=loading?'Decoding':playing?(tracks.length>1?tracks.length+' stems playing':'Playing'):duration?(offset>=duration?'Ended':'Paused'):local?'Ready':'Awaiting audio'
+   state.textContent=loading||pending?'Loading':playing?(tracks.length>1?tracks.length+' stems playing':'Playing'):duration?(offset>=duration?'Ended':'Paused'):local?'Ready':'No audio'
    root.classList.toggle('playing',playing)
    root.classList.toggle('started',started)
    root.classList.toggle('finished',Boolean(duration&&offset>=duration&&!playing))
@@ -78,6 +79,14 @@ export function mount(root:HTMLElement,create:Factory){
    stop();loading=true;update();msg.textContent=''
    try{
      await unlock()
+     if(!files.length){
+       await pending
+       if(id!==generation)return
+       if(!local){
+         started=true
+         return
+       }
+     }
      const data=files.length?await Promise.all(files.map(f=>f.arrayBuffer())):[local!.slice(0)]
      const buffers=await Promise.all(data.map(b=>ctx.decodeAudioData(b)))
      if(id!==generation)return
@@ -98,7 +107,7 @@ export function mount(root:HTMLElement,create:Factory){
      q('#trackName').textContent=original?'Serpentine / Wisp':(name??'Local audio')
      wings=expression=0; baseline=.43
      start()
-   }catch(e){if(id===generation){msg.textContent='Could not decode audio. Try an MP3 or WAV file.';console.warn(e)}}
+   }catch(e){if(id===generation){msg.textContent='Audio unavailable. Press play to retry.';if(!files.length)started=true;console.warn(e)}}
    finally{if(id===generation){loading=false;update()}}
  }
  function toggle(){
@@ -106,7 +115,7 @@ export function mount(root:HTMLElement,create:Factory){
    if(!started)story.begin()
    if(playing)stop()
    else if(duration){void unlock();start()}
-   else if(local)void load([])
+   else if(local||pending||!started)void load([])
    else file.click()
  }
  listen(begin,'click',toggle);listen(play,'click',toggle)
@@ -143,11 +152,17 @@ export function mount(root:HTMLElement,create:Factory){
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
    local=bytes.buffer
    update()
- }else if(location.protocol!=='file:')fetch('/audio/serpentine.mp3',{signal:events.signal}).then(async r=>{
-   if(!r.ok||r.headers.get('content-type')?.includes('text/html'))return
-   const bytes=await r.arrayBuffer()
-   if(!generation&&bytes.byteLength){local=bytes;update()}
- }).catch(()=>{})
+ }else if(location.protocol!=='file:'){
+   pending=fetch('/audio/serpentine.mp3',{signal:events.signal}).then(async r=>{
+     if(!r.ok||r.headers.get('content-type')?.includes('text/html'))return
+     const bytes=await r.arrayBuffer()
+     if(bytes.byteLength)local=bytes
+   }).catch(()=>{}).finally(()=>{
+     pending=undefined
+     if(!events.signal.aborted)update()
+   })
+   update()
+ }
  function analyse(dt:number){
    let peak=0
    for(const track of tracks){
@@ -200,25 +215,26 @@ export function mount(root:HTMLElement,create:Factory){
    if(playing&&time>=duration)stop()
    if(playing)analyse(dt)
    else if(duration&&offset>=duration)levels.fill(0)
-   if(!started)idle+=dt*.46
+   const preview=!started||!duration
+   if(preview)idle+=dt*.46
    let energy=0,bass=0,mid=0,air=0
    for(let i=0;i<16;i+=4){
      bass=Math.max(bass,levels[i]);mid=Math.max(mid,levels[i+1]);air=Math.max(air,levels[i+2]);energy=Math.max(energy,levels[i+3])
    }
    const opening=clamp(time/Math.min(2,duration*.12||1))
    const ending=clamp((duration-time)/Math.min(3,duration*.16||1))
-   const exposure=started?opening*ending*(.45+energy*.9):1
+   const exposure=preview?1:opening*ending*(.45+energy*.9)
    const envelope=started?levels.map(v=>v*opening*ending):levels
    if(playing){
      expression+=(energy-expression)*(1-Math.exp(-dt*1.05))
      baseline+=(expression-baseline)*(1-Math.exp(-dt*.12))
    }
    const strength=clamp((expression-Math.max(.27,baseline-.025))*5.8)
-   const target=butterfly?(started?opening*ending*(1-.36*strength*strength*(3-2*strength)):1):0
+   const target=butterfly?(preview?1:opening*ending*(1-.36*strength*strength*(3-2*strength))):0
    wings+=(target-wings)*(1-Math.exp(-dt*7))
    if(Math.abs(wings-target)<.001)wings=target
    const cinematic=story.step(dt,started,playing)
-   renderer?.draw({...cinematic,wings,time:started?time:idle,levels:envelope,exposure,shock,preview:started?0:1},count)
+   renderer?.draw({...cinematic,wings,time:preview?idle:time,levels:envelope,exposure,shock,preview:preview?1:0},count)
    if(dt>0){frames++;total+=dt}
    if(total>1.4){
      const fps=frames/total

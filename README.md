@@ -2,7 +2,7 @@
 
 ## Quick start
 
-With Node 24 or newer, run `node offline.mjs` from the project folder. This creates the standalone page without installing dependencies. The public repository contains no music. Choose a file when prompted or place your local MP3 at `public/audio/serpentine.mp3` before running the command.
+With Node 24 or newer, run `node offline.mjs` from the project folder. This creates the standalone page without installing dependencies. The builder uses `public/audio/serpentine.mp3` when present.
 
 Open **Happy Birthday Chiroll.html** and click **Begin**. The music visualization leads into a particle spider lily after a brief introduction. Select **Follow the stars**, then tap all seven stars in any order. Once the name appears and the last wish has had time to be read, select **One last surprise**. The finale stays visible until you choose Replay or Music visualizer.
 
@@ -23,7 +23,7 @@ npm run build
 npm run preview
 ```
 
-The React app uses Three.js, Framer Motion, GSAP and Tailwind. Run `npm run offline` to rebuild the single-file edition. This embeds the local MP3 if present. Keep the bundled HTML and project ZIP private. Without an MP3, the page offers a file picker.
+The React app uses Three.js, Framer Motion, GSAP and Tailwind. Run `npm run offline` to rebuild the single-file edition. This embeds the local MP3 if present. Keep the bundled HTML and project ZIP private. Begin waits for the hosted song. If the track is unavailable, the story starts silently and the transport play button can select a local file.
 
 ## Playback
 
