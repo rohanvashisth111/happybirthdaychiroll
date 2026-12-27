@@ -1,11 +1,10 @@
 import {bloomGLSL} from './bloom'
-import {glyphGLSL} from './lettering'
 import {fireworkGLSL} from './fireworks'
 export const storyGLSL=`
 uniform float chapter,age,skyAge,drift,mx,my,pulseX,pulseY,pulseAge,named,still;
 out vec3 tint;
 ${bloomGLSL}
-${glyphGLSL}
+in vec2 letterPoint;
 ${fireworkGLSL}
 vec2 sky(float ar,float power,out vec3 ink,out float size){
  float r=seed.z,u=seed.x,v=seed.y,f=seed.w;
@@ -35,7 +34,7 @@ vec2 sky(float ar,float power,out vec3 ink,out float size){
  float show=smoothstep(.0,1.7,named);
  if(f>.72){
    float ratio=min(ar,2.);
-   vec2 letter=signature(u,v)+.23*radial(381.*r);
+   vec2 letter=letterPoint/512.+.23*radial(381.*r);
    vec2 dst=letter*.034*vec2(ratio/ar,ratio)+vec2(0.,.21);
    p=mix(p,dst,show);
    ink=mix(ink,vec3(1.,.8,.58)*(.43+.33*sin(u*327.+drift*2.)),show);

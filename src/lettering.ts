@@ -22,12 +22,18 @@ function strokes(text:string){
  }
  return paths
 }
-function glyphFunction(name:string,text:string){
- const lines=strokes(text)
- return `vec2 ${name}(float r,float t){
- const vec4 paths[${lines.length}]=vec4[${lines.length}](${lines.map(l=>'vec4('+l.map(f=>f.toFixed(4)).join(',')+')').join(',')});
- vec4 line=paths[min(int(r*${lines.length}.),${lines.length-1})];
- return mix(line.xy,line.zw,t);
- }`
+// The name and greeting use disjoint seed ranges, so they share one packed attribute.
+export function letterTargets(data:Float32Array){
+ const top=strokes('HAPPY BIRTHDAY'),bottom=strokes('CHIROLL!'),name=strokes('CHIROLL')
+ const result=new Int16Array(data.length/2)
+ for(let i=0;i<data.length;i+=4){
+   const b=data[i+3]
+   if(b>.46&&b<=.72)continue
+   const lines=b>.72?name:b<.218?top:bottom
+   const line=lines[Math.min(lines.length-1,Math.floor(data[i]*lines.length))]
+   const t=data[i+(b>.72?1:2)]
+   result[i/2]=Math.round(512*(line[0]+t*(line[2]-line[0])))
+   result[i/2+1]=Math.round(512*(line[1]+t*(line[3]-line[1])))
+ }
+ return result
 }
-export const glyphGLSL=glyphFunction('greeting','HAPPY BIRTHDAY')+glyphFunction('recipient','CHIROLL!')+glyphFunction('signature','CHIROLL')

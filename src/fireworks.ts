@@ -14,6 +14,16 @@ vec2 fireworks(float ar,float power,out vec3 ink,out float size){
  float rnd=fract(157.*r);
  size=1.5+1.3*rnd;
  float lettering=step(b,.46);
+ if(lettering>.5 && t>9.){
+   bool upper=b<.218;
+   float sparse=smoothstep(1.15,2.85,quality);
+   vec2 glyph=letterPoint/512.+(.38-.145*sparse)*radial(513.*u)*sqrt(fract(377.*u));
+   vec2 dst=glyph*(upper?.0201:.0295)*vec2(w,ratio);
+   dst.y+=.16+(upper?.149:-.131)*ratio;
+   ink=mix(vec3(1.,.45,.13),vec3(1.,.94,.75),rnd)*(upper?.66:.84)*(.59+.41*sin(t*3.+v*442.))*(.9+.3*power);
+   size=clamp(1.48+ratio*.29,1.5,2.1)+sparse*1.15;
+   return dst;
+ }
  float group=floor(fract(b*9.41)*9.);
  float cycle=floor(max(0.,t-2.2-.56*group)/5.4);
  float id=group+cycle*9.;
@@ -22,6 +32,10 @@ vec2 fireworks(float ar,float power,out vec3 ink,out float size){
  float life=t-birth;
  float side=mod(id,2.)<1.?-1.:1.;
  vec2 center=vec2(side*(.44+.44*hash1(id)),.12+.64*hash1(id+8.));
+ if(birth>6. && ar<1.28){
+   center.x*=.82;
+   center.y=.58+.23*hash1(id+8.);
+ }
  if(id<.5)center=vec2(0.,.41);
  float delay=pow(fract(v*357.),3.);
  float e=max(0.,life-delay*min(life,style==1.?1.48:.88));
@@ -68,7 +82,7 @@ vec2 fireworks(float ar,float power,out vec3 ink,out float size){
    if(style==2.)ink*=.3+1.4*pow(.5+.5*cos(v*112.+t*17.),5.);
  }
  float settle=smoothstep(6.5,8.7,t);
- ink*=1.-.945*settle*(1.-smoothstep(.32,.52,abs(pos.y-.19)))*(1.-smoothstep(.68,.96,abs(pos.x)));
+ ink*=1.-.994*settle*(1.-smoothstep(.275*ratio,.275*ratio+.15,abs(pos.y-.16)))*(1.-smoothstep(.91,.99,abs(pos.x)));
  if(lettering>.5 && t>4.35){
    float launch=4.4+floor(r*7.)*.112;
    float s=t-launch;
@@ -80,7 +94,7 @@ vec2 fireworks(float ar,float power,out vec3 ink,out float size){
    scatter.y-=.33*burst*burst;
    float join=smoothstep(1.48+.57*u,3.4+.55*rnd,s);
    bool upper=b<.218;
-   vec2 glyph=upper?greeting(r,v):recipient(r,v);
+   vec2 glyph=letterPoint/512.;
    float unit=upper?.0201:.0295;
    float sparse=smoothstep(1.15,2.85,quality);
    vec2 dest=(glyph+(.38-.145*sparse)*radial(513.*u)*sqrt(fract(377.*u)))*unit*vec2(w,ratio);

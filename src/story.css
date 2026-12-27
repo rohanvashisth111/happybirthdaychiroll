@@ -78,3 +78,53 @@ main.story{background:#030305}
  #story *,#stage::before{transition:none!important;animation:none!important}
  #threads .traveler{display:none}
 }
+/* Keep the artwork and controls inside the rotating visual viewport. */
+@media (pointer:coarse),(max-width:700px){
+  html,body,#root,main{height:100dvh;overscroll-behavior:none}
+  main{--edge:clamp(12px,4vw,24px);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  main:after{display:none}
+  main footer,main.story footer{padding-bottom:clamp(4px,2dvh,18px)}
+  main header{height:clamp(52px,9dvh,78px)}
+  main.story header{height:clamp(46px,8dvh,72px)}
+  nav{gap:0;margin-right:-6px}
+  nav i,#scene span,#code span,#journey span{display:none}
+  button,#play,.caption button{min-height:44px;min-width:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  .brand{min-width:0;gap:5px}
+  #trackName{max-width:min(30vw,calc(100vw - 254px));overflow-wrap:anywhere;letter-spacing:.05em}
+  #stage{touch-action:pinch-zoom}
+  .wishStar{width:48px;height:48px}
+  .wishStar[aria-pressed=true]{filter:none}
+  .wishStar[aria-pressed=false]{animation-name:mobilePulse}
+  #threads .traveler{filter:none}
+  input[type=range]{height:44px;touch-action:pan-y}
+  input::-webkit-slider-thumb{width:14px;height:14px;box-shadow:0 0 0 4px #ffffff14}
+  input::-moz-range-thumb{width:14px;height:14px}
+  .transport{gap:clamp(6px,2.3vw,14px)}
+  #volume{width:clamp(40px,13vw,100px)}
+  #mute{margin:0 -6px}
+  #seek{flex:1 1 0}
+  .caption{width:94%}
+  #finish>div{flex-wrap:nowrap;gap:3px}
+  .caption button{padding:0 7px}
+}
+@keyframes mobilePulse{50%{opacity:.68}}
+@media(max-width:360px){
+  .started:not(.story) #trackName{display:none}
+  #volume{width:36px}
+  #reading p{font-size:18px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  main header,main.story header{height:44px}
+  main footer,main.story footer{padding:0}
+  .meta{display:none}
+  .caption p,#reading p{font-size:14px;line-height:1.18;margin:0 auto}
+  .caption em{font-size:19px}
+  #dedication p,#finish p{max-width:95%}
+  .caption button{min-height:40px}
+  #reading{bottom:2%}
+  #reading small{display:none}
+  #begin{min-height:40px}
+  #hint{display:none}
+  .titles{top:0}
+  .center{bottom:0}
+}

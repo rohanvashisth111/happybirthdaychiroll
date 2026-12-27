@@ -30,10 +30,11 @@ The React app uses Three.js, Framer Motion, GSAP and Tailwind. Run `npm run offl
 - Use Space to play or pause, and left or right arrows to seek five seconds when the sliders are unfocused.
 - Choose up to four aligned files together to play stems. Names containing vocals, guitar, bass and drums or percussion map to specific layers. Other files use available layers. Each source gets its own analyser and starts on the same AudioContext clock. Only supply stems intended to be mixed together.
 - Open Live Code for the exact ribbon function from the shader. The display follows dominant spectral bands. No tempo or bar numbers are guessed.
-- Decoding takes place in memory. Long tracks and multiple uncompressed stems require more memory, especially on phones.
+- On supported mobile browsers the hosted MP3 streams through a media element connected to the FFT analyser. Embedded audio, dropped files and stems still decode in memory.
+- The renderer uses the available viewport, including safe areas, and adjusts its particle count and resolution to measured frame times. Mobile begins at 62,000 particles, ranging from 24,000 to 96,000. Desktop ranges from 32,000 to 240,000.
 
 ## Verification
 
 `npm test` rebuilds the offline page and tests its player using simulated browser, analyser and audio clocks. The tests require Node 24+ and no npm packages. They cover transport, stem scheduling, band response, adaptation, fade and disposal.
 
-The test also exercises star activation in arbitrary order, duplicate taps, persistent connections, chapter changes, ending audio before the finale, reduced motion and replay. The preview PNGs are direct shader renders excluding the interface and interactive star controls. The engine varies its draw range between 28,000 and 240,000 particles with a lower mobile ceiling.
+The test also exercises star activation in arbitrary order, duplicate taps, persistent connections, chapter changes, ending audio before the finale, reduced motion and replay. The simulated phone checks streaming, interruptions, rotation, high-DPI sizing, frame pacing and recovery from slow frames.

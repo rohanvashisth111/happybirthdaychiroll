@@ -188,4 +188,57 @@ for(const available of [true,false]){
  assert.equal(frame.chapter,1)
  end()
 }
-console.log('Passed: preview, automatic intro, stems, FFT, controls, adaptation, star order, all chapters, replay, reduced motion, silent continuation, disposal, delayed MP3, missing MP3')
+// Exercise a high-DPI phone and the hosted media-element playback path.
+elements.clear()
+let media,scale,bufferSize,drawCalls=0
+class PhoneAudio extends Element{
+ constructor(){super();media=this}
+ currentTime=0;duration=184;paused=true
+ async play(){this.paused=false;this.dispatchEvent(new Event('playing'))}
+ pause(){if(!this.paused){this.paused=true;this.dispatchEvent(new Event('pause'))}}
+ removeAttribute(){} load(){}
+}
+class PhoneContext extends AudioContext{
+ createMediaElementSource(){return {connect(){},disconnect(){}}}
+ decodeAudioData(){assert.fail('The mobile stream should not be decoded into memory')}
+}
+const screen=new Element()
+screen.devicePixelRatio=3
+screen.matchMedia=()=>motion
+const phone={...env,window:screen,innerWidth:390,root:get('main'),Audio:PhoneAudio,AudioContext:PhoneContext,
+ location:{protocol:'https:'},document:{...env.document,getElementById:()=>null},
+ factory:(canvas,data)=>{
+   assert.equal(data.length,96000*4)
+   return {draw(f,n,w,h,d){frame=f;count=n;scale=d;bufferSize=[w,h];drawCalls++},dispose(){}}
+ }}
+const surface=get('canvas')
+surface.clientWidth=390;surface.clientHeight=800
+const closeMobile=vm.runInNewContext(js.slice(0,js.lastIndexOf('mount(document'))+'mount(root,factory)',phone)
+assert.equal(media.src,'/audio/serpentine.mp3')
+get('#begin').click()
+await new Promise(r=>setImmediate(r))
+media.currentTime=2
+next(20);next(28)
+assert.equal(drawCalls,1)
+assert.equal(frame.time,2)
+assert.ok(scale<=1.45)
+get('#seek').value='33';get('#seek').dispatchEvent(new Event('input'))
+assert.equal(media.currentTime,33)
+media.pause()
+assert.equal(get('#state').textContent,'Paused')
+get('#play').click()
+await new Promise(r=>setImmediate(r))
+assert.equal(get('#state').textContent,'Playing')
+surface.clientWidth=844;surface.clientHeight=340
+screen.dispatchEvent(new Event('resize'))
+now=28;tick(30)
+assert.deepEqual(bufferSize,[844,340])
+assert.ok(count<62000&&scale<1.45)
+const slowScale=scale
+for(let i=0;i<400;i++)next(now+=16.67)
+assert.ok(scale>slowScale)
+assert.equal(frame.chapter,1)
+assert.equal(frame.time,33)
+closeMobile()
+assert.ok(media.paused)
+console.log('Passed: chapters, stems, FFT, controls, replay, reduced motion, disposal, delayed/missing MP3, mobile streaming, interruption, rotation, adaptive resolution and frame pacing')

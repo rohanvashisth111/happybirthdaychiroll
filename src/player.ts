@@ -1,5 +1,6 @@
 import {particles,vertex,type Factory,type Renderer} from './engine'
 import {experience} from './experience'
+import {renderBudget} from './performance'
 const stamp=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const clamp=(v:number)=>Math.max(0,Math.min(1,v))
 const stemNames=[/vocal|voice/i,/guitar/i,/bass/i,/drum|percussion/i]
@@ -18,16 +19,19 @@ export function mount(root:HTMLElement,create:Factory){
  const listen=(el:EventTarget,event:string,fn:(e:any)=>void)=>el.addEventListener(event,fn,{signal:events.signal})
  const story=experience(root,listen)
  let renderer:Renderer|undefined
- let count=innerWidth<700?85000:180000
- try{renderer=create(q<HTMLCanvasElement>('canvas'),particles(240000))}catch(e){console.error(e);msg.textContent='WebGL 2 unavailable. Enable hardware acceleration.'}
+ const canvas=q<HTMLCanvasElement>('canvas')
+ const {budget,adapt,size,dispose}=renderBudget(canvas)
+ listen(window,'resize',size)
+ try{renderer=create(canvas,particles(budget.ceiling))}catch(e){console.error(e);msg.textContent='WebGL 2 unavailable. Enable hardware acceleration.'}
  let ctx:AudioContext,master:GainNode
- let tracks:{buffer:AudioBuffer,channel:number,analyser:AnalyserNode,spectrum:Uint8Array<ArrayBuffer>}[]=[]
+ let tracks:{buffer?:AudioBuffer,channel:number,analyser:AnalyserNode,spectrum:Uint8Array<ArrayBuffer>}[]=[]
+ let media:HTMLAudioElement|undefined,stream:MediaElementAudioSourceNode|undefined
  let sources:AudioBufferSourceNode[]=[]
  let local: ArrayBuffer|undefined, generation=0, loading=false, playing=false, started=false
  let pending:Promise<void>|undefined
  let offset=0,origin=0,duration=0,previousVolume=.8,shock=0,prevEnergy=0
  const levels=new Float32Array(16)
- const clock=()=>playing?Math.max(offset,Math.min(duration,ctx.currentTime-origin)):offset
+ const clock=()=>media?media.currentTime:playing?Math.max(offset,Math.min(duration,ctx.currentTime-origin)):offset
  const progress=(input:HTMLInputElement)=>input.style.setProperty('--value',100*+input.value/+input.max+'%')
  function updateVolume(){
    const v=+volume.value
@@ -40,8 +44,48 @@ export function mount(root:HTMLElement,create:Factory){
    if(!ctx){ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);updateVolume()}
    return ctx.resume()
  }
+ function meter(){
+   const analyser=ctx.createAnalyser()
+   analyser.fftSize=2048;analyser.smoothingTimeConstant=.5;analyser.maxDecibels=-18;analyser.minDecibels=-88
+   analyser.connect(master)
+   return {analyser,spectrum:new Uint8Array(analyser.frequencyBinCount)}
+ }
+ function releaseStream(){
+   if(!media)return
+   const old=media
+   media=undefined
+   stream?.disconnect();stream=undefined
+   old.pause();old.removeAttribute('src');old.load()
+ }
+ async function playStream(audio:HTMLAudioElement){
+   const id=++generation
+   loading=true;update()
+   try{
+     // Both calls must happen during the tap for iOS audio permissions.
+     const resumed=unlock()
+     if(!stream){
+       stream=ctx.createMediaElementSource(audio)
+       const analysis=meter()
+       stream.connect(analysis.analyser)
+       tracks=[{channel:0,...analysis}]
+     }
+     if(audio.ended)audio.currentTime=0
+     await Promise.all([resumed,audio.play()])
+     if(id!==generation)return
+     duration=Number.isFinite(audio.duration)?audio.duration:0
+     started=playing=true;msg.textContent=''
+   }catch{
+     if(id!==generation)return
+     if(audio.error){
+       releaseStream()
+       tracks.forEach(t=>t.analyser.disconnect());tracks=[]
+       duration=offset=0
+     }else msg.textContent='Tap play to resume audio.'
+     started=true;playing=false
+   }finally{if(id===generation){loading=false;update()}}
+ }
  function update(){
-   state.textContent=loading||pending?'Loading':playing?(tracks.length>1?tracks.length+' stems playing':'Playing'):duration?(offset>=duration?'Ended':'Paused'):local?'Ready':'No audio'
+   state.textContent=loading||pending?'Loading':playing?(tracks.length>1?tracks.length+' stems playing':'Playing'):duration?(offset>=duration?'Ended':'Paused'):local||media?'Ready':'No audio'
    root.classList.toggle('playing',playing)
    root.classList.toggle('started',started)
    root.classList.toggle('finished',Boolean(duration&&offset>=duration&&!playing))
@@ -56,6 +100,7 @@ export function mount(root:HTMLElement,create:Factory){
  function stop(){
    offset=clock()
    playing=false
+   media?.pause()
    for(const source of sources){source.stop();source.disconnect()}
    sources=[]
    update()
@@ -66,7 +111,7 @@ export function mount(root:HTMLElement,create:Factory){
    const at=ctx.currentTime+.025
    origin=at-offset
    for(const {buffer,analyser} of tracks){
-     if(offset>=buffer.duration) continue
+     if(!buffer||offset>=buffer.duration) continue
      const node=ctx.createBufferSource()
      node.buffer=buffer;node.connect(analyser);node.start(at,offset);sources.push(node)
    }
@@ -90,15 +135,13 @@ export function mount(root:HTMLElement,create:Factory){
      const data=files.length?await Promise.all(files.map(f=>f.arrayBuffer())):[local!.slice(0)]
      const buffers=await Promise.all(data.map(b=>ctx.decodeAudioData(b)))
      if(id!==generation)return
+     releaseStream()
      for(const t of tracks)t.analyser.disconnect()
      const ids=files.map(f=>stemNames.findIndex(re=>re.test(f.name)))
      tracks=buffers.map((buffer,i)=>{
-       const analyser=ctx.createAnalyser()
-       analyser.fftSize=2048;analyser.smoothingTimeConstant=.5;analyser.maxDecibels=-18;analyser.minDecibels=-88
-       analyser.connect(master)
        let channel=ids[i]??0
        if(channel<0||ids.indexOf(channel)!==i) channel=ids[i]=[0,1,2,3].find(n=>!ids.includes(n))!
-       return {buffer,analyser,channel,spectrum:new Uint8Array(analyser.frequencyBinCount)}
+       return {buffer,channel,...meter()}
      })
      duration=Math.max(...buffers.map(b=>b.duration))
      offset=shock=prevEnergy=0;levels.fill(0)
@@ -114,6 +157,7 @@ export function mount(root:HTMLElement,create:Factory){
    if(loading)return
    if(!started)story.begin()
    if(playing)stop()
+   else if(media)void playStream(media)
    else if(duration){void unlock();start()}
    else if(local||pending||!started)void load([])
    else file.click()
@@ -126,6 +170,12 @@ export function mount(root:HTMLElement,create:Factory){
  listen(volume,'input',updateVolume)
  listen(q('#mute'),'click',()=>{if(+volume.value){previousVolume=+volume.value;volume.value='0'}else volume.value=String(previousVolume);updateVolume()})
  function jump(position:number){
+   if(media){
+     if(!duration)return
+     media.currentTime=offset=Math.min(duration,Math.max(0,position))
+     shock=prevEnergy=0;levels.fill(0);update()
+     return
+   }
    const resume=playing;stop();offset=Math.min(duration,Math.max(0,position))
    shock=prevEnergy=0;levels.fill(0)
    if(resume&&offset<duration)start()
@@ -151,6 +201,17 @@ export function mount(root:HTMLElement,create:Factory){
    const bytes=new Uint8Array(binary.length)
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
    local=bytes.buffer
+   update()
+ }else if(location.protocol!=='file:'&&budget.mobile&&typeof Audio!=='undefined'&&typeof AudioContext!=='undefined'&&typeof AudioContext.prototype.createMediaElementSource==='function'){
+   const audio=media=new Audio()
+   audio.preload='metadata'
+   audio.src='/audio/serpentine.mp3'
+   listen(audio,'durationchange',()=>{
+     if(media===audio&&started&&Number.isFinite(audio.duration)){duration=audio.duration;update()}
+   })
+   listen(audio,'pause',()=>{if(media===audio&&audio.paused&&playing)stop()})
+   listen(audio,'ended',()=>{if(media===audio)stop()})
+   listen(audio,'playing',()=>{if(media===audio&&started&&!loading){playing=true;update()}})
    update()
  }else if(location.protocol!=='file:'){
    pending=fetch('/audio/serpentine.mp3',{signal:events.signal}).then(async r=>{
@@ -207,12 +268,15 @@ export function mount(root:HTMLElement,create:Factory){
  listen(q('#wave'),'click',switchScene)
  listen(q('#scene'),'click',switchScene)
  listen(q('#again'),'click',toggle)
- let raf=0,last=0,lastUI=0,frames=0,total=0,idle=0
+ const envelope=new Float32Array(16)
+ let raf=0,last=0,lastUI=0,idle=0
+ if(typeof document.addEventListener==='function')listen(document,'visibilitychange',()=>{last=0})
  function frame(now:number){
    raf=requestAnimationFrame(frame)
+   if(document.hidden||(last!==0&&now-last<10.4))return
    const dt=Math.min(.1,(now-last)/1000);last=now
    const time=Math.max(0,clock())
-   if(playing&&time>=duration)stop()
+   if(playing&&duration&&time>=duration)stop()
    if(playing)analyse(dt)
    else if(duration&&offset>=duration)levels.fill(0)
    const preview=!started||!duration
@@ -224,7 +288,7 @@ export function mount(root:HTMLElement,create:Factory){
    const opening=clamp(time/Math.min(2,duration*.12||1))
    const ending=clamp((duration-time)/Math.min(3,duration*.16||1))
    const exposure=preview?1:opening*ending*(.45+energy*.9)
-   const envelope=started?levels.map(v=>v*opening*ending):levels
+   for(let i=0;i<16;i++)envelope[i]=levels[i]*opening*ending
    if(playing){
      expression+=(energy-expression)*(1-Math.exp(-dt*1.05))
      baseline+=(expression-baseline)*(1-Math.exp(-dt*.12))
@@ -234,17 +298,15 @@ export function mount(root:HTMLElement,create:Factory){
    wings+=(target-wings)*(1-Math.exp(-dt*7))
    if(Math.abs(wings-target)<.001)wings=target
    const cinematic=story.step(dt,started,playing)
-   renderer?.draw({...cinematic,wings,time:preview?idle:time,levels:envelope,exposure,shock,preview:preview?1:0},count)
-   if(dt>0){frames++;total+=dt}
-   if(total>1.4){
-     const fps=frames/total
-     if(fps<46)count=Math.max(28000,Math.floor(count*.74))
-     if(fps>57)count=Math.min(innerWidth<700?115000:240000,Math.round(count*1.08))
-     total=frames=0
-   }
-   if(now-lastUI>50){
-     lastUI=now;elapsed.textContent=stamp(time);seek.value=String(time);progress(seek)
-     output.textContent=String(Math.round(energy*100)).padStart(3,'0')+'%'
+   adapt(dt)
+   renderer?.draw({...cinematic,wings,time:preview?idle:time,levels:envelope,exposure,shock,preview:preview?1:0},budget.count,budget.width,budget.height,budget.dpr)
+   if(now-lastUI>83){
+     lastUI=now
+     const stampNow=stamp(time)
+     if(elapsed.textContent!==stampNow)elapsed.textContent=stampNow
+     if(Math.abs(+seek.value-time)>.01){seek.value=String(time);progress(seek)}
+     const signal=String(Math.round(energy*100)).padStart(3,'0')+'%'
+     if(!cinematic.chapter&&output.textContent!==signal)output.textContent=signal
      if(root.classList.contains('show')){
        bands.textContent='BASS '+bass.toFixed(2)+'  MID '+mid.toFixed(2)+'  HIGH '+air.toFixed(2)
        const active=bass>mid&&bass>air?2:mid>air?4:9
@@ -253,5 +315,5 @@ export function mount(root:HTMLElement,create:Factory){
    }
  }
  raf=requestAnimationFrame(frame)
- return ()=>{generation++;events.abort();cancelAnimationFrame(raf);story.dispose();stop();renderer?.dispose();if(ctx)void ctx.close();q('pre').replaceChildren()}
+ return ()=>{generation++;events.abort();cancelAnimationFrame(raf);dispose();story.dispose();stop();releaseStream();renderer?.dispose();if(ctx)void ctx.close();q('pre').replaceChildren()}
 }

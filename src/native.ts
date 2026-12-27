@@ -1,6 +1,7 @@
 import {vertex,fragment,type Factory} from './engine'
+import {letterTargets} from './lettering'
 export const nativeRenderer:Factory=(canvas,data)=>{
- const g=canvas.getContext('webgl2',{alpha:true,antialias:false})!
+ const g=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false})!
  const program=g.createProgram()!
  for(const [type,src] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]] as const){
    const shader=g.createShader(type)!
@@ -18,6 +19,11 @@ export const nativeRenderer:Factory=(canvas,data)=>{
  g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW)
  g.enableVertexAttribArray(loc)
  g.vertexAttribPointer(loc,4,g.FLOAT,false,0,0)
+ const letters=g.createBuffer(),point=g.getAttribLocation(program,'letterPoint')
+ g.bindBuffer(g.ARRAY_BUFFER,letters)
+ g.bufferData(g.ARRAY_BUFFER,letterTargets(data),g.STATIC_DRAW)
+ g.enableVertexAttribArray(point)
+ g.vertexAttribPointer(point,2,g.SHORT,false,0,0)
  g.enable(g.BLEND)
  g.blendFunc(g.ONE,g.ONE)
  const locations=new Map<string,WebGLUniformLocation|null>()
@@ -25,14 +31,17 @@ export const nativeRenderer:Factory=(canvas,data)=>{
    if(!locations.has(k))locations.set(k,g.getUniformLocation(program,k))
    return locations.get(k)??null
  }
- return {draw({levels,...frame},count){
-   const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,1.75)
-   if(canvas.width!==Math.floor(w*d)||canvas.height!==Math.floor(h*d)){
-     canvas.width=w*d; canvas.height=h*d; g.viewport(0,0,canvas.width,canvas.height)
+ return {draw(frame,count,w,h,d){
+   const width=Math.round(w*d),height=Math.round(h*d)
+   if(canvas.width!==width||canvas.height!==height){
+     canvas.width=width; canvas.height=height; g.viewport(0,0,width,height)
    }
    g.clear(g.COLOR_BUFFER_BIT)
-   g.uniform4fv(u('levels'),levels)
-   for(const [k,v] of Object.entries({...frame,aspect:w/h,pixel:d,quality:Math.min(3,165000/count)*Math.min(1,w/1150+.21)}))g.uniform1f(u(k),v)
+   g.uniform4fv(u('levels'),frame.levels)
+   for(const k in frame)if(k!=='levels')g.uniform1f(u(k),frame[k as keyof typeof frame] as number)
+   g.uniform1f(u('aspect'),w/h)
+   g.uniform1f(u('pixel'),d)
+   g.uniform1f(u('quality'),Math.min(3,165000/count)*Math.min(1,w/1150+.21))
    g.drawArrays(g.POINTS,0,count)
- },dispose(){g.deleteBuffer(buf);g.deleteProgram(program)}}
+ },dispose(){g.deleteBuffer(letters);g.deleteBuffer(buf);g.deleteProgram(program)}}
 }

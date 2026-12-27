@@ -151,5 +151,5 @@ export function particles(count:number){
 export const storyKeys=['chapter','age','skyAge','drift','mx','my','pulseX','pulseY','pulseAge','named','still'] as const
 export type StoryFrame=Record<typeof storyKeys[number],number>
 export type Frame=StoryFrame & {levels:Float32Array,time:number,shock:number,exposure:number,preview:number,wings:number}
-export type Renderer={draw:(f:Frame,count:number)=>void,dispose:()=>void}
+export type Renderer={draw:(f:Frame,count:number,width:number,height:number,scale:number)=>void,dispose:()=>void}
 export type Factory=(canvas:HTMLCanvasElement,data:Float32Array)=>Renderer
