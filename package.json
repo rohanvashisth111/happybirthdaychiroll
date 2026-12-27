@@ -11,11 +11,15 @@
   },
   "type": "module",
   "dependencies": {
-    "framer-motion": "12.23.0",
+    "framer-motion": "12.23.24",
     "gsap": "3.13.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "three": "0.180.0"
+  },
+  "overrides": {
+    "motion-dom": "12.23.23",
+    "motion-utils": "12.23.6"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.13",
